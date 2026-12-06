@@ -1,16 +1,14 @@
 import React, { useState } from "react";
 import { motion } from "motion/react";
-import { ArrowRight, CheckCircle2, FolderGit2, Flame, Trophy, BookOpen, Code2 } from "lucide-react";
+import { ArrowRight, CheckCircle2, FolderGit2, Flame, Trophy, BookOpen, Code2, LogIn } from "lucide-react";
 import { CURRICULUM, ALL_LESSONS, type Chapter } from "../data/curriculum";
 import { getLevelInfo, type UserProgress } from "../utils/gamification";
-import { GoogleIcon } from "./GoogleIcon";
 
 interface CoursesViewProps {
   progress: UserProgress;
   isAuthenticated: boolean;
   guestUnlocked: boolean;
-  isSigningIn: boolean;
-  onStartWithGoogle: () => void;
+  onOpenLogin: () => void;
   onContinueAsGuest: () => void;
   onSelectLesson: (lessonId: string) => void;
   onSelectProject: (projectId: string) => void;
@@ -24,8 +22,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({
   progress,
   isAuthenticated,
   guestUnlocked,
-  isSigningIn,
-  onStartWithGoogle,
+  onOpenLogin,
   onContinueAsGuest,
   onSelectLesson,
   onSelectProject,
@@ -96,12 +93,11 @@ export const CoursesView: React.FC<CoursesViewProps> = ({
                 <>
                   <button
                     type="button"
-                    disabled={isSigningIn}
-                    onClick={onStartWithGoogle}
-                    className="inline-flex items-center gap-2.5 rounded-lg bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-slate-100 disabled:opacity-60 whitespace-nowrap shrink-0"
+                    onClick={onOpenLogin}
+                    className="inline-flex items-center gap-2.5 rounded-lg bg-white px-5 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0"
                   >
-                    <GoogleIcon className="h-4 w-4 shrink-0" />
-                    <span>{isSigningIn ? "Connecting to Google..." : "Sign in with Google to Start"}</span>
+                    <LogIn className="h-4 w-4 shrink-0" aria-hidden="true" />
+                    <span>Sign in to Start</span>
                     <ArrowRight className="h-4 w-4 text-slate-600" aria-hidden="true" />
                   </button>
 
@@ -118,7 +114,7 @@ export const CoursesView: React.FC<CoursesViewProps> = ({
 
             {!isAuthenticated && (
               <p className="text-xs text-slate-400">
-                Sign in with Google to save your XP, daily streak, and Python code across every device.
+                Sign in with Google, GitHub, or Discord to sync your XP, streak, and Python code across devices.
               </p>
             )}
           </div>

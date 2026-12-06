@@ -38,7 +38,7 @@ import { ProgressView } from "./components/ProgressView";
 import { LoginModal } from "./components/LoginModal";
 
 export default function App() {
-  const { user, authReady, isSigningIn, signInWithGoogle, signOutUser } = useAuth();
+  const { user, authReady, getAuthToken, signOutUser } = useAuth();
 
   const [progress, setProgress] = useState<UserProgress>(() => loadProgress());
   const [activities, setActivities] = useState<LearningActivity[]>(() =>
@@ -114,7 +114,8 @@ export default function App() {
       const { profile, progress: merged } = await bootstrapAndSyncUser(
         user,
         progressRef.current,
-        dailyGoalRef.current
+        dailyGoalRef.current,
+        getAuthToken
       );
       if (cancelled) return;
 
@@ -123,7 +124,7 @@ export default function App() {
       setProgress(merged);
 
       unsubscribe = subscribeUserLearningData(user.uid, {
-        onProfile: (p) => {
+        onUserProfile: (p) => {
           if (cancelled) return;
           setCloudProfile(p);
           setDailyGoalMinutes(p.dailyGoalMinutes);
@@ -146,11 +147,15 @@ export default function App() {
             },
           }));
         },
-        onActivity: (items) => {
+        onActivities: (items) => {
           if (cancelled) return;
           setActivities(items);
         },
-      });
+        onError: (error) => {
+          if (cancelled) return;
+          setToastMessage(error.message);
+        },
+      }, getAuthToken);
     };
 
     void initSync();
@@ -159,7 +164,7 @@ export default function App() {
       cancelled = true;
       unsubscribe?.();
     };
-  }, [authReady, user]);
+  }, [authReady, user, getAuthToken]);
 
   const nextUnfinishedLessonId = useMemo(() => {
     const firstPending = ALL_LESSONS.find(
@@ -180,7 +185,7 @@ export default function App() {
     setActivities((prev) => [localItem, ...prev].slice(0, 25));
 
     if (user && user.emailVerified) {
-      void recordCloudActivity(user.uid, kind, itemId, title, xpEarned);
+      void recordCloudActivity(kind, itemId, title, xpEarned, getAuthToken);
     }
   };
 
@@ -211,7 +216,7 @@ export default function App() {
     });
 
     if (nextSnapshot && user && user.emailVerified) {
-      void saveCloudProgress(user.uid, nextSnapshot);
+      void saveCloudProgress(nextSnapshot, getAuthToken);
     }
   };
 
@@ -230,7 +235,7 @@ export default function App() {
         window.clearTimeout(prevTimer);
       }
       codeSyncTimers.current[itemId] = window.setTimeout(() => {
-        void saveCloudCode(user.uid, itemId, code);
+        void saveCloudCode(itemId, code, getAuthToken);
       }, 900);
     }
   };
@@ -331,7 +336,7 @@ export default function App() {
   const handleUpdateDailyGoal = (minutes: number) => {
     setDailyGoalMinutes(minutes);
     if (user && user.emailVerified) {
-      void updateCloudDailyGoal(user.uid, minutes);
+      void updateCloudDailyGoal(minutes, getAuthToken);
     }
     setToastMessage(`Daily goal updated to ${minutes} minutes.`);
   };
@@ -377,19 +382,60 @@ export default function App() {
     window.scrollTo({ top: 0, behavior: "smooth" });
   };
 
-  const handleStartWithGoogle = async () => {
-    setPendingAction({ type: "lesson", id: nextUnfinishedLessonId });
-    const ok = await signInWithGoogle();
-    if (ok) {
-      setActiveLessonId(nextUnfinishedLessonId);
-      setActiveView("lesson");
-      setPendingAction(null);
-      setToastMessage("Signed in with Google! Your Python progress is synced.");
-      window.scrollTo({ top: 0, behavior: "smooth" });
+  const handleSignInStart = () => {
+    sessionStorage.setItem("pystep:clerk-auth-started", "1");
+    if (pendingAction) {
+      sessionStorage.setItem("pystep:pending-action", JSON.stringify(pendingAction));
     } else {
-      setLoginModalOpen(true);
+      sessionStorage.removeItem("pystep:pending-action");
     }
   };
+
+  useEffect(() => {
+    if (
+      !authReady ||
+      !user?.emailVerified ||
+      sessionStorage.getItem("pystep:clerk-auth-started") !== "1"
+    ) {
+      return;
+    }
+
+    sessionStorage.removeItem("pystep:clerk-auth-started");
+    const rawAction = sessionStorage.getItem("pystep:pending-action");
+    sessionStorage.removeItem("pystep:pending-action");
+
+    let action: typeof pendingAction = null;
+    if (rawAction) {
+      try {
+        const candidate = JSON.parse(rawAction);
+        if (candidate?.type === "lesson" && getLessonById(candidate.id)) {
+          action = { type: "lesson", id: candidate.id };
+        } else if (candidate?.type === "project" && getProjectById(candidate.id)) {
+          action = { type: "project", id: candidate.id };
+        } else if (candidate?.type === "playground") {
+          action = { type: "playground" };
+        }
+      } catch {
+        action = null;
+      }
+    }
+
+    setLoginModalOpen(false);
+    setPendingAction(null);
+    if (action?.type === "lesson") {
+      setActiveLessonId(action.id);
+      setActiveView("lesson");
+    } else if (action?.type === "project") {
+      setActiveProjectId(action.id);
+      setActiveView("project");
+    } else if (action?.type === "playground") {
+      setActiveView("playground");
+    } else {
+      setActiveView("dashboard");
+    }
+    setToastMessage("Signed in. Your learning progress is syncing.");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }, [authReady, user]);
 
   const handleContinueAsGuest = () => {
     setGuestUnlocked(true);
@@ -403,7 +449,7 @@ export default function App() {
     setProgress(fresh);
     setActivities([]);
     if (user && user.emailVerified) {
-      void resetCloudProgress(user.uid);
+      void resetCloudProgress(getAuthToken);
     }
     setToastMessage("Learning progress has been reset.");
   };
@@ -452,8 +498,10 @@ export default function App() {
             progress={progress}
             isAuthenticated={isAuthenticated}
             guestUnlocked={guestUnlocked}
-            isSigningIn={isSigningIn}
-            onStartWithGoogle={() => void handleStartWithGoogle()}
+            onOpenLogin={() => {
+              setPendingAction({ type: "lesson", id: nextUnfinishedLessonId });
+              setLoginModalOpen(true);
+            }}
             onContinueAsGuest={handleContinueAsGuest}
             onSelectLesson={handleOpenLesson}
             onSelectProject={handleOpenProject}
@@ -545,14 +593,7 @@ export default function App() {
           setLoginModalOpen(false);
           setPendingAction(null);
         }}
-        onSuccess={() => {
-          if (pendingAction) {
-            runPendingOrDefault(pendingAction);
-          } else {
-            setActiveView("dashboard");
-          }
-          setToastMessage("Signed in with Google! Your Python progress is synced.");
-        }}
+        onSignInStart={handleSignInStart}
         onContinueAsGuest={handleContinueAsGuest}
       />
 

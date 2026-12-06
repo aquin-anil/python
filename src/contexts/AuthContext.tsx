@@ -1,88 +1,119 @@
-import React, { createContext, useContext, useEffect, useState } from "react";
-import { onAuthStateChanged, signInWithPopup, signOut, type User } from "firebase/auth";
-import { auth, googleProvider } from "../firebase";
+import React, { createContext, useCallback, useContext, useMemo, useState } from "react";
+import {
+  useAuth as useClerkAuth,
+  useClerk,
+  useSignIn,
+  useUser,
+} from "@clerk/react";
+
+export type OAuthProvider = "google" | "github" | "discord";
+
+export interface AuthUser {
+  uid: string;
+  email: string | null;
+  emailVerified: boolean;
+  displayName: string | null;
+  photoURL: string | null;
+}
 
 interface AuthContextValue {
-  user: User | null;
+  user: AuthUser | null;
   authReady: boolean;
   isSigningIn: boolean;
   authError: string | null;
-  clearAuthError: () => void;
-  signInWithGoogle: () => Promise<boolean>;
+  signInWithProvider: (provider: OAuthProvider) => Promise<boolean>;
   signOutUser: () => Promise<void>;
+  getAuthToken: () => Promise<string | null>;
+  clearAuthError: () => void;
 }
 
-const AuthContext = createContext<AuthContextValue | null>(null);
+const AuthContext = createContext<AuthContextValue | undefined>(undefined);
 
 export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [user, setUser] = useState<User | null>(null);
-  const [authReady, setAuthReady] = useState(false);
+  const { isLoaded, isSignedIn, getToken } = useClerkAuth();
+  const { user: clerkUser } = useUser();
+  const { signOut } = useClerk();
+  const { signIn } = useSignIn();
   const [isSigningIn, setIsSigningIn] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
 
-  useEffect(() => {
-    const unsub = onAuthStateChanged(auth, (firebaseUser) => {
-      setUser(firebaseUser);
-      setAuthReady(true);
-    });
-    return () => unsub();
-  }, []);
+  const user = useMemo<AuthUser | null>(() => {
+    if (!isSignedIn || !clerkUser) return null;
+    const primaryEmail = clerkUser.primaryEmailAddress;
+    return {
+      uid: clerkUser.id,
+      email: primaryEmail?.emailAddress ?? null,
+      emailVerified: primaryEmail?.verification.status === "verified",
+      displayName: clerkUser.fullName || clerkUser.firstName || null,
+      photoURL: clerkUser.imageUrl || null,
+    };
+  }, [clerkUser, isSignedIn]);
 
-  const signInWithGoogle = async (): Promise<boolean> => {
-    setAuthError(null);
-    setIsSigningIn(true);
-    try {
-      const credential = await signInWithPopup(auth, googleProvider);
-      if (!credential.user.emailVerified) {
-        setAuthError("Please use a verified Google account to sync your progress.");
-        await signOut(auth);
+  const signInWithProvider = useCallback(
+    async (provider: OAuthProvider): Promise<boolean> => {
+      const strategies = {
+        google: "oauth_google",
+        github: "oauth_github",
+        discord: "oauth_discord",
+      } as const;
+      setIsSigningIn(true);
+      setAuthError(null);
+      try {
+        const { error } = await signIn.sso({
+          strategy: strategies[provider],
+          redirectCallbackUrl: "/sso-callback",
+          redirectUrl: "/",
+        });
+        if (error) {
+          setAuthError(error.message || "Sign-in could not be started. Please try again.");
+          return false;
+        }
+        return true;
+      } catch (error) {
+        setAuthError(error instanceof Error ? error.message : "Sign-in could not be started.");
         return false;
+      } finally {
+        setIsSigningIn(false);
       }
-      return true;
-    } catch (err: unknown) {
-      const code =
-        typeof err === "object" && err !== null && "code" in err
-          ? String((err as { code: unknown }).code)
-          : "";
-      if (code === "auth/popup-closed-by-user" || code === "auth/cancelled-popup-request") {
-        setAuthError("Sign-in window was closed before finishing.");
-      } else if (code === "auth/popup-blocked") {
-        setAuthError("Your browser blocked the sign-in popup. Please allow popups for this site and try again.");
-      } else {
-        setAuthError("Could not complete Google Sign-In right now. Please try again.");
-      }
-      return false;
-    } finally {
-      setIsSigningIn(false);
-    }
-  };
-
-  const signOutUser = async (): Promise<void> => {
-    setAuthError(null);
-    await signOut(auth);
-  };
-
-  return (
-    <AuthContext.Provider
-      value={{
-        user,
-        authReady,
-        isSigningIn,
-        authError,
-        clearAuthError: () => setAuthError(null),
-        signInWithGoogle,
-        signOutUser,
-      }}
-    >
-      {children}
-    </AuthContext.Provider>
+    },
+    [signIn]
   );
+
+  const signOutUser = useCallback(async () => {
+    await signOut();
+  }, [signOut]);
+
+  const getAuthToken = useCallback(() => getToken(), [getToken]);
+  const clearAuthError = useCallback(() => setAuthError(null), []);
+
+  const value = useMemo(
+    () => ({
+      user,
+      authReady: isLoaded,
+      isSigningIn,
+      authError,
+      signInWithProvider,
+      signOutUser,
+      getAuthToken,
+      clearAuthError,
+    }),
+    [
+      user,
+      isLoaded,
+      isSigningIn,
+      authError,
+      signInWithProvider,
+      signOutUser,
+      getAuthToken,
+      clearAuthError,
+    ]
+  );
+
+  return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };
 
-export function useAuth(): AuthContextValue {
-  const ctx = useContext(AuthContext);
-  if (!ctx) {
-    throw new Error("useAuth must be used inside AuthProvider");
-  }
-  return ctx;
+export function useAuth() {
+  const context = useContext(AuthContext);
+  if (!context) throw new Error("useAuth must be used inside AuthProvider");
+  return context;
 }

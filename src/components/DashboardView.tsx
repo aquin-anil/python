@@ -13,7 +13,7 @@ import {
   LogOut,
   Trophy,
 } from "lucide-react";
-import type { User } from "firebase/auth";
+import type { AuthUser } from "../contexts/AuthContext";
 import { ALL_LESSONS, ALL_PROJECTS, CURRICULUM, getLessonById } from "../data/curriculum";
 import {
   BADGES,
@@ -24,7 +24,7 @@ import {
 import type { UserProfileData } from "../services/learningSync";
 
 interface DashboardViewProps {
-  user: User | null;
+  user: AuthUser | null;
   profile: UserProfileData | null;
   progress: UserProgress;
   activities: LearningActivity[];
@@ -192,7 +192,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500 px-4 py-2 text-xs font-semibold text-slate-950 transition-colors hover:bg-emerald-400 whitespace-nowrap"
             >
               <LogIn className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Sign In with Google</span>
+              <span>Sign in</span>
             </button>
           )}
         </div>
