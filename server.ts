@@ -1,9 +1,14 @@
-import "dotenv/config";
+import dotenv from "dotenv";
 import express from "express";
 import type { Request, Response } from "express";
 import path from "path";
 import { fileURLToPath } from "url";
 import { GoogleGenAI, ThinkingLevel } from "@google/genai";
+import { clerkMiddleware } from "@clerk/express";
+import { registerLearningRoutes } from "./learning-api";
+
+dotenv.config({ path: ".env.development.local", override: false });
+dotenv.config({ override: false });
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -51,6 +56,13 @@ Follow these strict rules in every answer:
 async function createApp() {
   const app = express();
   app.use(express.json({ limit: "1mb" }));
+  app.use(
+    clerkMiddleware({
+      publishableKey: process.env.NEXT_PUBLIC_CLERK_PUBLISHABLE_KEY,
+      secretKey: process.env.CLERK_SECRET_KEY,
+    })
+  );
+  registerLearningRoutes(app);
 
   app.get("/api/health", (_req: Request, res: Response) => {
     res.json({ ok: true, tutorAvailable: Boolean(ai) });

@@ -1,6 +1,5 @@
 import React, { useState } from "react";
-import type { User } from "firebase/auth";
-import { GoogleIcon } from "./GoogleIcon";
+import type { AuthUser } from "../contexts/AuthContext";
 
 export type AppView =
   | "dashboard"
@@ -13,7 +12,7 @@ export type AppView =
 
 interface TopBarProps {
   activeView: AppView;
-  user: User | null;
+  user: AuthUser | null;
   displayName?: string;
   onNavigate: (view: AppView) => void;
   onOpenLogin: () => void;
@@ -108,8 +107,7 @@ export const TopBar: React.FC<TopBarProps> = ({
               onClick={onOpenLogin}
               className="inline-flex items-center gap-2 rounded-lg bg-white px-3.5 py-2 text-xs sm:text-sm font-semibold text-slate-950 transition-colors hover:bg-slate-100 whitespace-nowrap shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-emerald-400 focus-visible:ring-offset-2 focus-visible:ring-offset-[#0B0F17]"
             >
-              <GoogleIcon className="h-4 w-4 shrink-0" />
-              <span>Sign in with Google</span>
+              <span>Sign in</span>
             </button>
           )}
         </div>

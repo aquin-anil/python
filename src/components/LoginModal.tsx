@@ -1,129 +1,169 @@
-import React, { useEffect } from "react";
-import { AlertCircle, CheckCircle2, X } from "lucide-react";
-import { useAuth } from "../contexts/AuthContext";
+import React, { useEffect, useRef, useState } from "react";
+import { AlertCircle, Github, MessageCircle, X } from "lucide-react";
 import { GoogleIcon } from "./GoogleIcon";
+import { useAuth, type OAuthProvider } from "../contexts/AuthContext";
 
 interface LoginModalProps {
   open: boolean;
   onClose: () => void;
-  onSuccess?: () => void;
-  onContinueAsGuest?: () => void;
+  onSignInStart: () => void;
+  onContinueAsGuest: () => void;
 }
+
+const providers: Array<{
+  id: OAuthProvider;
+  label: string;
+  icon: React.ReactNode;
+}> = [
+  { id: "google", label: "Continue with Google", icon: <GoogleIcon className="h-4 w-4" /> },
+  { id: "github", label: "Continue with GitHub", icon: <Github className="h-4 w-4" aria-hidden="true" /> },
+  {
+    id: "discord",
+    label: "Continue with Discord",
+    icon: <MessageCircle className="h-4 w-4" aria-hidden="true" />,
+  },
+];
 
 export const LoginModal: React.FC<LoginModalProps> = ({
   open,
   onClose,
-  onSuccess,
+  onSignInStart,
   onContinueAsGuest,
 }) => {
-  const { signInWithGoogle, isSigningIn, authError, clearAuthError } = useAuth();
+  const { signInWithProvider, isSigningIn, authError, clearAuthError } = useAuth();
+  const [activeProvider, setActiveProvider] = useState<OAuthProvider | null>(null);
+  const dialogRef = useRef<HTMLElement | null>(null);
 
   useEffect(() => {
     if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") {
-        clearAuthError();
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const focusable = dialogRef.current?.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+    );
+    focusable?.[0]?.focus();
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Escape") {
         onClose();
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const controls = dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input, select, textarea, [tabindex]:not([tabindex="-1"])'
+      );
+      if (!controls?.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = controls[0];
+      const last = controls[controls.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault();
+        first.focus();
       }
     };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose, clearAuthError]);
 
-  if (!open) return null;
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      window.removeEventListener("keydown", handleKeyDown);
+      previousFocus?.focus();
+    };
+  }, [onClose, open]);
 
-  const handleGoogleSignIn = async () => {
-    const ok = await signInWithGoogle();
-    if (ok) {
-      onSuccess?.();
-      onClose();
+  const startSignIn = async (provider: OAuthProvider) => {
+    clearAuthError();
+    setActiveProvider(provider);
+    onSignInStart();
+    const started = await signInWithProvider(provider);
+    if (!started) {
+      setActiveProvider(null);
+      sessionStorage.removeItem("pystep:clerk-auth-started");
+      sessionStorage.removeItem("pystep:pending-action");
     }
   };
 
+  if (!open) return null;
+
   return (
     <div
-      role="dialog"
-      aria-modal="true"
-      aria-labelledby="pystep-login-title"
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-[100] flex items-center justify-center bg-black/70 p-4 backdrop-blur-sm"
+      onClick={(event) => event.target === event.currentTarget && onClose()}
     >
-      <div className="relative w-full max-w-md rounded-xl border border-slate-800 bg-[#121826] p-6 sm:p-7 space-y-6 shadow-2xl">
+      <section
+        ref={dialogRef}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="login-modal-title"
+        className="relative w-full max-w-md rounded-2xl border border-slate-700 bg-[#121826] p-7 shadow-2xl"
+      >
         <button
           type="button"
-          onClick={() => {
-            clearAuthError();
-            onClose();
-          }}
-          aria-label="Close sign in dialog"
-          className="absolute right-4 top-4 rounded-lg p-1.5 text-slate-400 transition-colors hover:bg-slate-800 hover:text-white"
+          onClick={onClose}
+          aria-label="Close sign-in dialog"
+          className="absolute right-4 top-4 rounded-md p-2 text-slate-400 transition hover:bg-slate-800 hover:text-white"
         >
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
 
-        <div className="space-y-2 pr-6">
-          <div className="font-display text-xs font-semibold tracking-wide text-emerald-400">
-            Start Learning Python
+        <div className="mb-6 text-center">
+          <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl border border-emerald-500/30 bg-emerald-500/10">
+            <span className="font-mono text-xl font-bold text-emerald-400">Py</span>
           </div>
-          <h2 id="pystep-login-title" className="font-display text-2xl font-bold text-white">
-            Sign in with Google to begin
+          <h2 id="login-modal-title" className="font-display text-2xl font-bold text-white">
+            Save your learning
           </h2>
-          <p className="text-sm text-slate-300 leading-relaxed">
-            Sign in with your Google account in one click to unlock all lessons, save your Python code, and sync your XP and streaks across devices.
+          <p className="mt-2 text-sm leading-relaxed text-slate-400">
+            Sign in with Google, GitHub, or Discord to keep your XP, streak, and saved code in sync.
           </p>
         </div>
 
-        <ul className="space-y-2.5 rounded-xl border border-slate-800 bg-[#0B0F17] p-4 text-xs sm:text-sm text-slate-300">
-          <li className="flex items-start gap-2.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>Keep your current guest XP and completed lessons when signing in.</span>
-          </li>
-          <li className="flex items-start gap-2.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>Access your personal Dashboard, daily goal tracker, and activity feed.</span>
-          </li>
-          <li className="flex items-start gap-2.5">
-            <CheckCircle2 className="h-4 w-4 text-emerald-400 shrink-0 mt-0.5" aria-hidden="true" />
-            <span>100% free access to all beginner-to-advanced lessons and projects.</span>
-          </li>
-        </ul>
+        <div className="space-y-3">
+          {providers.map((provider) => (
+            <button
+              key={provider.id}
+              type="button"
+              disabled={isSigningIn}
+              onClick={() => void startSignIn(provider.id)}
+              className="flex w-full items-center justify-center gap-3 rounded-lg border border-slate-700 bg-slate-900 px-4 py-3 text-sm font-semibold text-white transition hover:border-slate-500 hover:bg-slate-800 disabled:cursor-wait disabled:opacity-60"
+            >
+              {provider.icon}
+              <span>
+                {isSigningIn && activeProvider === provider.id
+                  ? "Connecting..."
+                  : provider.label}
+              </span>
+            </button>
+          ))}
+        </div>
 
         {authError && (
-          <div
-            role="alert"
-            className="flex items-start gap-2.5 rounded-lg border border-rose-500/35 bg-rose-950/30 p-3 text-xs text-rose-200"
-          >
-            <AlertCircle className="h-4 w-4 text-rose-400 shrink-0 mt-0.5" aria-hidden="true" />
+          <p role="alert" className="mt-4 flex items-start gap-2 text-sm text-rose-300">
+            <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" aria-hidden="true" />
             <span>{authError}</span>
-          </div>
+          </p>
         )}
 
-        <div className="space-y-3">
-          <button
-            type="button"
-            disabled={isSigningIn}
-            onClick={handleGoogleSignIn}
-            className="flex w-full items-center justify-center gap-3 rounded-lg bg-white px-4 py-3 text-sm font-semibold text-slate-950 transition-colors hover:bg-slate-100 disabled:opacity-60"
-          >
-            <GoogleIcon />
-            <span>{isSigningIn ? "Connecting to Google..." : "Continue with Google"}</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => {
-              clearAuthError();
-              if (onContinueAsGuest) {
-                onContinueAsGuest();
-              } else {
-                onClose();
-              }
-            }}
-            className="w-full rounded-lg border border-slate-700 bg-[#0B0F17] px-4 py-2.5 text-xs font-medium text-slate-300 transition-colors hover:bg-slate-800 hover:text-white"
-          >
-            Continue as Guest (saves in browser only)
-          </button>
+        <div className="my-5 flex items-center gap-3 text-xs text-slate-500">
+          <span className="h-px flex-1 bg-slate-700" />
+          <span>or</span>
+          <span className="h-px flex-1 bg-slate-700" />
         </div>
-      </div>
+
+        <button
+          type="button"
+          onClick={onContinueAsGuest}
+          className="w-full rounded-lg border border-slate-700 px-4 py-3 text-sm font-medium text-slate-300 transition hover:bg-slate-800 hover:text-white"
+        >
+          Continue as guest
+        </button>
+
+        <p className="mt-5 text-center text-xs leading-relaxed text-slate-500">
+          By continuing, you agree to use this account only for your own learning progress.
+        </p>
+      </section>
     </div>
   );
 };

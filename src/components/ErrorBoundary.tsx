@@ -22,7 +22,7 @@ export class ErrorBoundary extends React.Component<
       const parsed = JSON.parse(raw) as { error?: string; operationType?: string };
       if (parsed?.error) {
         friendly = parsed.error.includes("Missing or insufficient permissions")
-          ? "You do not have permission to access this learning record. Please sign in with a verified Google account."
+          ? "You do not have permission to access this learning record. Please sign in with a verified account."
           : parsed.error;
       }
     } catch {
