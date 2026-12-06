@@ -1,0 +1,255 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net (Default Deny)
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Reusable Hardened Primitives ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isVerifiedOwner(userId) {
+      return isVerifiedUser() && isOwner(userId);
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function hasValidParentUser(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function isValidStringIdList(listVal, maxLen) {
+      return listVal is list &&
+        listVal.size() <= maxLen &&
+        (listVal.size() == 0 || (listVal[0] is string && listVal[0].size() >= 1 && listVal[0].size() <= 64));
+    }
+
+    // --- Validation Blueprints ---
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'dailyGoalMinutes', 'createdAt', 'updatedAt']) &&
+        data.uid is string &&
+        data.uid.size() >= 1 &&
+        data.uid.size() <= 128 &&
+        data.uid.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.uid == request.auth.uid &&
+        data.displayName is string &&
+        data.displayName.size() >= 1 &&
+        data.displayName.size() <= 80 &&
+        (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.dailyGoalMinutes is int &&
+        data.dailyGoalMinutes >= 5 &&
+        data.dailyGoalMinutes <= 240 &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidLearningProgress(data) {
+      return data.keys().hasAll([
+          'ownerId',
+          'xp',
+          'streakDays',
+          'lastActiveDate',
+          'completedLessons',
+          'completedChallenges',
+          'completedQuizzes',
+          'completedProjects',
+          'updatedAt'
+        ]) &&
+        data.keys().hasOnly([
+          'ownerId',
+          'xp',
+          'streakDays',
+          'lastActiveDate',
+          'completedLessons',
+          'completedChallenges',
+          'completedQuizzes',
+          'completedProjects',
+          'updatedAt'
+        ]) &&
+        data.ownerId is string &&
+        data.ownerId.size() >= 1 &&
+        data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == request.auth.uid &&
+        data.xp is int &&
+        data.xp >= 0 &&
+        data.xp <= 1000000 &&
+        data.streakDays is int &&
+        data.streakDays >= 0 &&
+        data.streakDays <= 3650 &&
+        data.lastActiveDate is string &&
+        data.lastActiveDate.size() <= 20 &&
+        isValidStringIdList(data.completedLessons, 100) &&
+        isValidStringIdList(data.completedChallenges, 100) &&
+        isValidStringIdList(data.completedQuizzes, 100) &&
+        isValidStringIdList(data.completedProjects, 100) &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedLessonCode(data) {
+      return data.keys().hasAll(['ownerId', 'itemId', 'code', 'updatedAt']) &&
+        data.keys().hasOnly(['ownerId', 'itemId', 'code', 'updatedAt']) &&
+        data.ownerId is string &&
+        data.ownerId.size() >= 1 &&
+        data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == request.auth.uid &&
+        data.itemId is string &&
+        data.itemId.size() >= 1 &&
+        data.itemId.size() <= 64 &&
+        data.itemId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.code is string &&
+        data.code.size() <= 20000 &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidActivityEvent(data) {
+      return data.keys().hasAll(['ownerId', 'kind', 'itemId', 'title', 'xpEarned', 'createdAt']) &&
+        data.keys().hasOnly(['ownerId', 'kind', 'itemId', 'title', 'xpEarned', 'createdAt']) &&
+        data.ownerId is string &&
+        data.ownerId.size() >= 1 &&
+        data.ownerId.size() <= 128 &&
+        data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.ownerId == request.auth.uid &&
+        data.kind is string &&
+        data.kind in ['lesson', 'challenge', 'quiz', 'project'] &&
+        data.itemId is string &&
+        data.itemId.size() >= 1 &&
+        data.itemId.size() <= 64 &&
+        data.itemId.matches('^[a-zA-Z0-9_\\-]+$') &&
+        data.title is string &&
+        data.title.size() >= 1 &&
+        data.title.size() <= 120 &&
+        data.xpEarned is int &&
+        data.xpEarned >= 0 &&
+        data.xpEarned <= 5000 &&
+        data.createdAt is timestamp;
+    }
+
+    // --- Collection Rules ---
+    match /users/{userId} {
+      allow get: if isVerifiedOwner(userId) && isValidId(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        (
+          incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'dailyGoalMinutes', 'updatedAt']) ||
+          incoming().diff(existing()).affectedKeys().hasOnly(['dailyGoalMinutes', 'updatedAt'])
+        );
+
+      allow delete: if isVerifiedOwner(userId) && isValidId(userId);
+
+      match /progress/{progressId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(progressId) && hasValidParentUser(userId);
+        allow list: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(progressId) &&
+          progressId == 'main' &&
+          isValidLearningProgress(incoming()) &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(progressId) &&
+          progressId == 'main' &&
+          isValidLearningProgress(incoming()) &&
+          hasValidParentUser(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().updatedAt == request.time &&
+          (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'xp',
+              'streakDays',
+              'lastActiveDate',
+              'completedLessons',
+              'completedChallenges',
+              'completedQuizzes',
+              'completedProjects',
+              'updatedAt'
+            ])
+          );
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(progressId) && hasValidParentUser(userId);
+      }
+
+      match /savedCode/{itemId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(itemId) && hasValidParentUser(userId);
+        allow list: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidSavedLessonCode(incoming()) &&
+          incoming().itemId == itemId &&
+          incoming().updatedAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(itemId) &&
+          isValidSavedLessonCode(incoming()) &&
+          hasValidParentUser(userId) &&
+          incoming().ownerId == existing().ownerId &&
+          incoming().itemId == existing().itemId &&
+          incoming().updatedAt == request.time &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['code', 'updatedAt']);
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(itemId) && hasValidParentUser(userId);
+      }
+
+      match /activity/{activityId} {
+        allow get: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(activityId) && hasValidParentUser(userId);
+        allow list: if isVerifiedOwner(userId) && existing().ownerId == request.auth.uid;
+
+        allow create: if isVerifiedOwner(userId) &&
+          isValidId(userId) &&
+          isValidId(activityId) &&
+          isValidActivityEvent(incoming()) &&
+          incoming().createdAt == request.time &&
+          hasValidParentUser(userId);
+
+        allow update: if false;
+
+        allow delete: if isVerifiedOwner(userId) && isValidId(userId) && isValidId(activityId) && hasValidParentUser(userId);
+      }
+    }
+  }
+}

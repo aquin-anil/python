@@ -1,0 +1,8 @@
+{
+  "name": "Remix PyStep",
+  "description": "Interactive Python learning academy from absolute beginner to advanced with simple English lessons, live code runner, challenges, quizzes, mini projects, and AI tutor.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}
